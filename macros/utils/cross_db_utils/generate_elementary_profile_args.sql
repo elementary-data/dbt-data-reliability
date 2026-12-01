@@ -110,6 +110,8 @@
             _parameter("port", target.port),
             _parameter("user", target.user),
             _parameter("password", "<PASSWORD>"),
+            _parameter("secure", target.secure),
+            _parameter("verify", target.verify),
             _parameter("schema", elementary_schema),
             _parameter("threads", target.threads),
         ]
