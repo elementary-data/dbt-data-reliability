@@ -112,7 +112,6 @@
             _parameter("password", "<PASSWORD>"),
             _parameter("secure", target.secure),
             _parameter("verify", target.verify),
-            _parameter("dbname", elementary_database),
             _parameter("schema", elementary_schema),
             _parameter("threads", target.threads),
         ]
