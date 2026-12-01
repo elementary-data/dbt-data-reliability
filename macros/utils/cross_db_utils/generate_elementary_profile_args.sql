@@ -110,7 +110,6 @@
             _parameter("port", target.port),
             _parameter("user", target.user),
             _parameter("password", "<PASSWORD>"),
-            _parameter("dbname", elementary_database),
             _parameter("schema", elementary_schema),
             _parameter("threads", target.threads),
         ]
