@@ -25,9 +25,49 @@
 {% endmacro %}
 
 {% macro fabric__create_temp_table(database_name, schema_name, table_name, sql_query) %}
+    {# A single three-part CTAS works across warehouses and allows CTEs, unlike CREATE VIEW #}
+    {% set table_relation = api.Relation.create(
+        database=database_name,
+        schema=schema_name,
+        identifier=table_name,
+        type="table",
+    ) %}
+    {% do elementary.run_query("DROP TABLE IF EXISTS " ~ table_relation) %}
+    {% do elementary.run_query("CREATE TABLE " ~ table_relation ~ " AS " ~ sql_query) %}
+    {{ return(table_relation) }}
+{% endmacro %}
+
+{% macro snowflake__create_temp_table(
+    database_name, schema_name, table_name, sql_query
+) %}
+    {% set temp_table_exists, temp_table_relation = dbt.get_or_create_relation(
+        database=database_name,
+        schema=schema_name,
+        identifier=table_name,
+        type="table",
+    ) -%}
+    {% set temp_table_relation = elementary.make_temp_table_relation(
+        temp_table_relation
+    ) %}
+    {% set create_query %}
+        create or replace temporary table {{ temp_table_relation }} 
+        as (
+            {{ sql_query }}
+        );
+
+    {% endset %}
+
+    {% do elementary.run_query(create_query) %}
+
+    {{ return(temp_table_relation) }}
+{% endmacro %}
+
+{% macro sqlserver__create_temp_table(
+    database_name, schema_name, table_name, sql_query
+) %}
     {#
-        T-SQL (Fabric + SQL Server) does not allow CTEs inside subqueries, so the usual
-        CREATE TABLE … AS (sql) pattern fails when sql contains a CTE
+        SQL Server has no CREATE TABLE … AS and does not allow CTEs inside
+        subqueries, so SELECT … INTO FROM (sql) fails when sql contains a CTE
         (e.g. the accepted_values test).
 
         Workaround:
@@ -66,41 +106,4 @@
     {% do elementary.run_query("DROP VIEW " ~ vw_ref) %}
 
     {{ return(table_relation) }}
-{% endmacro %}
-
-{% macro snowflake__create_temp_table(
-    database_name, schema_name, table_name, sql_query
-) %}
-    {% set temp_table_exists, temp_table_relation = dbt.get_or_create_relation(
-        database=database_name,
-        schema=schema_name,
-        identifier=table_name,
-        type="table",
-    ) -%}
-    {% set temp_table_relation = elementary.make_temp_table_relation(
-        temp_table_relation
-    ) %}
-    {% set create_query %}
-        create or replace temporary table {{ temp_table_relation }} 
-        as (
-            {{ sql_query }}
-        );
-
-    {% endset %}
-
-    {% do elementary.run_query(create_query) %}
-
-    {{ return(temp_table_relation) }}
-{% endmacro %}
-
-{% macro sqlserver__create_temp_table(
-    database_name, schema_name, table_name, sql_query
-) %}
-    {{
-        return(
-            elementary.fabric__create_temp_table(
-                database_name, schema_name, table_name, sql_query
-            )
-        )
-    }}
 {% endmacro %}
