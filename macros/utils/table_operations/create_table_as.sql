@@ -39,6 +39,20 @@
     {{ dbt.get_create_table_as_sql(temporary, relation, sql_query) }}
 {% endmacro %}
 
+{% macro fabric__edr_get_create_table_as_sql(
+    temporary, relation, sql_query, expiration_hours=none
+) %}
+    {# dbt-fabric < 1.11 builds CTAS through a helper view that only its own materializations drop #}
+    create table {{ relation }} as {{ sql_query }}
+{% endmacro %}
+
+{# Explicit, so older dbt-sqlserver versions that still dispatch through fabric__ never get CTAS #}
+{% macro sqlserver__edr_get_create_table_as_sql(
+    temporary, relation, sql_query, expiration_hours=none
+) %}
+    {{ dbt.get_create_table_as_sql(temporary, relation, sql_query) }}
+{% endmacro %}
+
 {# Simplified versions for dbt-fusion supported adapters as the original dbt macro 
    no longer works outside of the scope of a model's materialization #}
 {% macro snowflake__edr_get_create_table_as_sql(
