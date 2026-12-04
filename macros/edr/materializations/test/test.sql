@@ -21,7 +21,7 @@
     {% do elementary.debug_log(
         test_unique_id ~ ": starting test materialization hook"
     ) %}
-    {% if elementary.is_tsql() or elementary.get_config_var("tests_use_temp_tables") %}
+    {% if elementary.should_use_test_result_relation() and not dbt.should_store_failures() %}
         {% set temp_table_sql = elementary.create_test_result_temp_table() %}
         {% do context.update({"sql": temp_table_sql}) %}
         {% do elementary.debug_log(test_unique_id ~ ": created test temp table") %}
@@ -67,6 +67,7 @@
 
 {% macro handle_dbt_test(flattened_test, materialization_macro) %}
     {% set result = materialization_macro() %}
+    {% do elementary.use_stored_failures_as_test_sql(result) %}
     {% set sample_limit = elementary.get_config_var("test_sample_row_count") %}
     {% if "meta" in flattened_test and "test_sample_row_count" in flattened_test[
         "meta"
@@ -193,10 +194,40 @@
     {% set database, schema = elementary.get_package_database_and_schema() %}
     {% set test_id = model["alias"] %}
     {% set relation = elementary.create_temp_table(database, schema, test_id, sql) %}
+    {# T-SQL has no usable session temp tables, so this is a regular table #}
+    {% if elementary.is_tsql() %}
+        {% do elementary.get_cache("temp_test_table_relations_map").setdefault(
+            model.unique_id, {}
+        ).update({"test_result": relation}) %}
+    {% endif %}
     {% set new_sql %}
     select * from {{ relation }}
     {% endset %}
     {% do return(new_sql) %}
+{% endmacro %}
+
+{% macro should_use_test_result_relation() %}
+    {% do return(
+        elementary.is_tsql()
+        or elementary.get_config_var("tests_use_temp_tables")
+    ) %}
+{% endmacro %}
+
+{% macro use_stored_failures_as_test_sql(materialization_result) %}
+    {# Reuse dbt's audit relation so store_failures views never depend on a dropped helper table #}
+    {% if not elementary.should_use_test_result_relation() or not dbt.should_store_failures() %}
+        {% do return(none) %}
+    {% endif %}
+    {% set relations = (
+        materialization_result.get("relations", [])
+        if materialization_result is mapping
+        else []
+    ) %}
+    {% if relations | length == 0 %} {% do return(none) %} {% endif %}
+    {% set new_sql %}
+    select * from {{ relations[0] }}
+    {% endset %}
+    {% do context.update({"sql": new_sql}) %}
 {% endmacro %}
 
 {% macro query_test_result_rows(sample_limit=none, ignore_passed_tests=false) %}
