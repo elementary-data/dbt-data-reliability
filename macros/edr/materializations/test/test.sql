@@ -244,47 +244,13 @@
         {% do return([]) %}
     {% endif %}
 
-    {#
-        Fabric / T-SQL does not support LIMIT, and also does not allow CTEs nested
-        inside derived tables/subqueries.
-
-        Many dbt generic tests (e.g. accepted_values) compile to CTE-based SQL.
-        To handle sampling efficiently, we materialise the compiled test SQL into a
-        temp view, then SELECT TOP from that view. This avoids fetching all rows into
-        Python memory.
-
-        We use a regular view (not a #temp table) because EXEC-based run_query
-        isolates #temp table scope. The view is dropped after the SELECT.
-    #}
-    {% set view_name = (
-        "edr_test_sample_"
-        ~ modules.datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-        ~ "_"
-        ~ range(10000)
-        | random
-    ) %}
-    {# Use the elementary package schema (guaranteed to exist) rather than
-       model.schema (per-worker test audit schema) or target.schema (base schema),
-       which may not have been created yet in parallel CI runs. #}
-    {% set _edr_db, _edr_schema = elementary.get_package_database_and_schema() %}
-    {% set view_schema = _edr_schema if _edr_schema else target.schema %}
-    {% set full_view_name = view_schema ~ "." ~ view_name %}
-
-    {# Create view from the compiled test SQL #}
-    {% do run_query("create view " ~ full_view_name ~ " as " ~ sql) %}
-
+    {# On T-SQL the test materialization already rewrote sql to a flat select, so it can be a derived table #}
     {% set query %}
         select {% if sample_limit is not none %} top {{ sample_limit }} {% endif %}
-        {{ elementary.fabric__get_test_sample_select_list(full_view_name) }}
-        from {{ full_view_name }}
+        {{ elementary.fabric__get_test_sample_select_list(sql) }}
+        from ({{ sql }}) as edr_test_results
     {% endset %}
-
-    {% set result = elementary.agate_to_dicts(elementary.run_query(query)) %}
-
-    {# Clean up the temp view #}
-    {% do run_query("drop view if exists " ~ full_view_name) %}
-
-    {% do return(result) %}
+    {% do return(elementary.agate_to_dicts(elementary.run_query(query))) %}
 {% endmacro %}
 
 {#
@@ -293,9 +259,9 @@
     binary columns are selected as hex strings ('0x1A5F2C3A') instead.
     `timestamp` is how T-SQL reports `rowversion`, a binary column, not a date.
 #}
-{% macro fabric__get_test_sample_select_list(full_view_name) %}
+{% macro fabric__get_test_sample_select_list(test_sql) %}
     {% set columns_query %}
-        exec sp_describe_first_result_set N'select * from {{ full_view_name }}'
+        exec sp_describe_first_result_set N'{{ test_sql | replace("'", "''") }}'
     {% endset %}
     {% set columns = elementary.agate_to_dicts(elementary.run_query(columns_query)) %}
 
