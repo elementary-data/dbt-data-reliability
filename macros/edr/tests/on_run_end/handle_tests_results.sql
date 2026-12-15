@@ -99,6 +99,16 @@
             {# Materializing the test failed and therefore was not added to the cache. #}
             {% if not elementary_test_results_rows %}
                 {% set flattened_test = elementary.flatten_test(node) %}
+                {% if not flattened_test.get("compiled_code") %}
+                    {# dbt Fusion does not set compiled_code on the test node; take it from the run result. #}
+                    {% do flattened_test.update(
+                        {
+                            "compiled_code": elementary.get_compiled_code(
+                                node, compiled_code=result.get("compiled_code")
+                            )
+                        }
+                    ) %}
+                {% endif %}
                 {% set elementary_test_results_rows = [
                     elementary.get_dbt_test_result_row(flattened_test)
                 ] %}
