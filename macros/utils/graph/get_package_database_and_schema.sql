@@ -29,8 +29,9 @@
             | selectattr("package_name", "==", package_name)
             | first
         ) %}
+        {# ClickHouse has no database level: the dbt schema is the ClickHouse database #}
         {% if node_in_package %}
-            {{ return([node_in_package.schema, node_in_package.schema]) }}
+            {{ return([none, node_in_package.schema]) }}
         {% endif %}
     {% endif %}
     {{ return([none, none]) }}
