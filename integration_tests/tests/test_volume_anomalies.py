@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 from data_generator import DATE_FORMAT, generate_dates
@@ -765,3 +765,106 @@ def test_excl_detect_train_seven_day_bucket(test_id: str, dbt_project: DbtProjec
     assert (
         test_result_with["status"] == "fail"
     ), "Test should fail when anomaly is excluded from training (large bucket fix)"
+
+
+@Parametrization.autodetect_parameters()
+@Parametrization.case(name="drop", metric_value=1, expected_result="fail")
+@Parametrization.case(name="spike", metric_value=60, expected_result="fail")
+@Parametrization.case(name="no_change", metric_value=30, expected_result="pass")
+@Parametrization.case(
+    name="spike_only", metric_value=1, expected_result="pass", direction="spike"
+)
+@Parametrization.case(
+    name="small_change", metric_value=31, expected_result="pass", ignore_percent=5
+)
+@Parametrization.case(
+    name="short_history", metric_value=1, expected_result="pass", training_days=5
+)
+@Parametrization.default_parameters(
+    direction="both", ignore_percent=None, training_days=12
+)
+def test_excl_detect_train_constant_data(
+    test_id: str,
+    dbt_project: DbtProject,
+    metric_value: int,
+    expected_result: str,
+    direction: str,
+    ignore_percent: Optional[int],
+    training_days: int,
+):
+    """
+    Test exclude_detection_period_from_training when all the training buckets are identical.
+
+    The standard deviation of the training set is 0, so there is no z-score to compute. The score is
+    the one that the tested bucket gets when it's part of the training set, n / sqrt(n + 1):
+    - 12 days of 30 rows: 12 / sqrt(13) = 3.33, above the default sensitivity (3)
+    - 5 days of 30 rows: 5 / sqrt(6) = 2.04, below it - not enough history to call it an anomaly
+    """
+    # The run starts at the time that the dates are based on, also if midnight passes in between.
+    run_started_at = datetime.utcnow()
+    yesterday = run_started_at.date() - timedelta(days=1)
+    # One day more than needed, so the first training bucket isn't an empty one.
+    training_dates = [
+        yesterday - timedelta(days=i + 1) for i in range(training_days + 1)
+    ]
+    data = [
+        {TIMESTAMP_COLUMN: cur_date.strftime(DATE_FORMAT)}
+        for cur_date in training_dates
+        for _ in range(30)
+    ] + [
+        {TIMESTAMP_COLUMN: yesterday.strftime(DATE_FORMAT)} for _ in range(metric_value)
+    ]
+
+    test_args = {
+        **DBT_TEST_ARGS,
+        # The training period includes the detection period.
+        "training_period": {"period": "day", "count": training_days + 1},
+        "detection_period": {"period": "day", "count": 1},
+        "anomaly_direction": direction,
+        "ignore_small_changes": {
+            "spike_failure_percent_threshold": ignore_percent,
+            "drop_failure_percent_threshold": ignore_percent,
+        },
+        "exclude_detection_period_from_training": True,
+    }
+    test_result = dbt_project.test(
+        test_id,
+        DBT_TEST_NAME,
+        test_args,
+        data=data,
+        test_vars={"custom_run_started_at": run_started_at.isoformat()},
+    )
+    assert test_result["status"] == expected_result
+
+
+def test_constant_training_anomaly_score(dbt_project: DbtProject):
+    # (metric_value, training_avg, training_set_size) -> score
+    cases = [
+        (30, 30, 12, 0),
+        (60, 30, 12, 3.3282),  # 12 / sqrt(13)
+        (31, 30, 12, 3.3282),
+        (1, 30, 12, -3.3282),
+        (1, 0, 12, 3.3282),
+        (0, 0, 12, 0),
+        (-5, -5, 12, 0),
+        (-4, -5, 8, 2.6667),  # 8 / sqrt(9)
+        # The average of identical floats can be slightly off.
+        (0.7, 0.7000000000000001, 12, 0),
+    ]
+    values_query = " union all ".join(
+        f"""select {i} as case_id,
+            cast({value} as {{{{ elementary.edr_type_float() }}}}) as metric_value,
+            cast({avg} as {{{{ elementary.edr_type_float() }}}}) as training_avg,
+            {size} as training_set_size"""
+        for i, (value, avg, size, _) in enumerate(cases)
+    )
+    results = dbt_project.run_query(
+        f"""
+        select case_id, {{{{ elementary.constant_training_anomaly_score() }}}} as score
+        from ({values_query}) cases
+        """
+    )
+    scores = {int(row["case_id"]): float(row["score"]) for row in results}
+    assert scores == {
+        i: pytest.approx(score, abs=0.0001) for i, (*_, score) in enumerate(cases)
+    }

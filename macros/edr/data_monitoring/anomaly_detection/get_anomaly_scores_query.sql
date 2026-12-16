@@ -251,6 +251,8 @@
                 avg(case when {{ exclude_filter }} then metric_value end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_avg,
                 {{ elementary.standard_deviation('case when ' ~ exclude_filter ~ ' then metric_value end') }} over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_stddev,
                 count(case when {{ exclude_filter }} then metric_value end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_set_size,
+                min(case when {{ exclude_filter }} then metric_value end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_min,
+                max(case when {{ exclude_filter }} then metric_value end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_max,
                 last_value(case when {{ exclude_filter }} then bucket_end end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) training_end,
                 first_value(case when {{ exclude_filter }} then bucket_end end) over (partition by {{ partition_by_keys }} order by bucket_end asc rows between unbounded preceding and current row) as training_start
             from grouped_metrics
@@ -278,7 +280,8 @@
                 case
                     when {{ elementary.edr_normalize_stddev('training_stddev') }} is null then null
                     when training_set_size = 1 then null  -- Single value case - no historical context for anomaly detection
-                    when {{ elementary.edr_normalize_stddev('training_stddev') }} = 0 then 0  -- Stationary data case - valid, all values are identical
+                    when {{ elementary.edr_normalize_stddev('training_stddev') }} = 0 and training_min = training_max then {{ elementary.constant_training_anomaly_score() }}  -- Stationary data case - all the training values are identical
+                    when {{ elementary.edr_normalize_stddev('training_stddev') }} = 0 then 0  -- Almost stationary data case - the normalization rounded the stddev to 0
                     else (metric_value - training_avg) / ({{ elementary.edr_normalize_stddev('training_stddev') }})
                 end as anomaly_score,
                 {{ test_configuration.anomaly_sensitivity }} as anomaly_score_threshold,
@@ -314,6 +317,25 @@
         select * from anomaly_scores
     {% endset %}
     {{ return(anomaly_scores_query) }}
+{% endmacro %}
+
+{#
+  The score of a value when all the values in its training set are identical, so there is no
+  standard deviation to divide by.
+  Usually the value is in its own training set, which means it's equal to the average and the score
+  is 0. It can only be different with exclude_detection_period_from_training. In that case the score
+  is the one that the value would have gotten if it was added to the training set:
+  n / sqrt(n + 1) standard deviations, however far it is from the average.
+  The average of identical floats can be slightly off, hence the tolerance.
+#}
+{% macro constant_training_anomaly_score() %}
+    case
+        when abs(metric_value - training_avg) <= 0.000000001 * abs(training_avg)
+        then 0
+        when metric_value > training_avg
+        then training_set_size / sqrt(training_set_size + 1)
+        else -1 * training_set_size / sqrt(training_set_size + 1)
+    end
 {% endmacro %}
 
 {% macro get_negative_value_supported_metrics() %}
