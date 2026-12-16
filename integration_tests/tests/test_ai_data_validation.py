@@ -38,6 +38,7 @@ NOT_MET_REPLIES = [
     "1",
     # The answer contradicts itself, or negates "true".
     "true false",
+    "true fa*lse",
     "false. On second thought, true.",
     "not true",
     "untrue",

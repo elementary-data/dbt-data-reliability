@@ -170,12 +170,14 @@
   Whitespace, quotes and markdown characters are ignored, so `"True."` and `**true**` are accepted.
 #}
 {% macro ai_reply_is_not_true(reply) %}
-    (
-        {{ reply }} is null
-        or translate(
+    {%- set normalized_reply -%}
+        translate(
             lower({{ reply }}), concat(chr(9), chr(10), chr(13), chr(39), ' "*_`'), ''
         )
-        not like 'true%'
-        or lower({{ reply }}) like '%false%'
+    {%- endset -%}
+    (
+        {{ reply }} is null
+        or {{ normalized_reply }} not like 'true%'
+        or {{ normalized_reply }} like '%false%'
     )
 {% endmacro %}
