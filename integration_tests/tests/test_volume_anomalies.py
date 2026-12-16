@@ -800,8 +800,9 @@ def test_excl_detect_train_constant_data(
     - 12 days of 30 rows: 12 / sqrt(13) = 3.33, above the default sensitivity (3)
     - 5 days of 30 rows: 5 / sqrt(6) = 2.04, below it - not enough history to call it an anomaly
     """
-    utc_today = datetime.utcnow().date()
-    yesterday = utc_today - timedelta(days=1)
+    # The run starts at the time that the dates are based on, also if midnight passes in between.
+    run_started_at = datetime.utcnow()
+    yesterday = run_started_at.date() - timedelta(days=1)
     # One day more than needed, so the first training bucket isn't an empty one.
     training_dates = [
         yesterday - timedelta(days=i + 1) for i in range(training_days + 1)
@@ -826,7 +827,13 @@ def test_excl_detect_train_constant_data(
         },
         "exclude_detection_period_from_training": True,
     }
-    test_result = dbt_project.test(test_id, DBT_TEST_NAME, test_args, data=data)
+    test_result = dbt_project.test(
+        test_id,
+        DBT_TEST_NAME,
+        test_args,
+        data=data,
+        test_vars={"custom_run_started_at": run_started_at.isoformat()},
+    )
     assert test_result["status"] == expected_result
 
 
