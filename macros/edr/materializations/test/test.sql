@@ -21,9 +21,9 @@
     {% do elementary.debug_log(
         test_unique_id ~ ": starting test materialization hook"
     ) %}
-    {% if elementary.is_tsql() or elementary.get_config_var("tests_use_temp_tables") %}
-        {% set temp_table_sql = elementary.create_test_result_temp_table() %}
-        {% do context.update({"sql": temp_table_sql}) %}
+    {# Only when dbt reads the test SQL itself; store_failures relations are built from the original SQL #}
+    {% if elementary.uses_test_result_relation() and not dbt.should_store_failures() %}
+        {% do elementary.ensure_test_result_relation() %}
         {% do elementary.debug_log(test_unique_id ~ ": created test temp table") %}
     {% endif %}
 
@@ -67,6 +67,9 @@
 
 {% macro handle_dbt_test(flattened_test, materialization_macro) %}
     {% set result = materialization_macro() %}
+    {% if elementary.uses_test_result_relation() %}
+        {% do elementary.ensure_test_result_relation() %}
+    {% endif %}
     {% set sample_limit = elementary.get_config_var("test_sample_row_count") %}
     {% if "meta" in flattened_test and "test_sample_row_count" in flattened_test[
         "meta"
@@ -193,10 +196,37 @@
     {% set database, schema = elementary.get_package_database_and_schema() %}
     {% set test_id = model["alias"] %}
     {% set relation = elementary.create_temp_table(database, schema, test_id, sql) %}
+    {# T-SQL has no usable session temp tables, so this is a regular table #}
+    {% if elementary.is_tsql() %}
+        {% do elementary.get_cache("temp_test_table_relations_map").setdefault(
+            elementary.get_elementary_test_table_name(), {}
+        ).update({"test_result": relation}) %}
+    {% endif %}
     {% set new_sql %}
     select * from {{ relation }}
     {% endset %}
     {% do return(new_sql) %}
+{% endmacro %}
+
+{# On T-SQL the test SQL is read from a materialized relation, as nested CTEs are not allowed #}
+{% macro uses_test_result_relation() %}
+    {% do return(
+        elementary.is_tsql()
+        or elementary.get_config_var("tests_use_temp_tables")
+    ) %}
+{% endmacro %}
+
+{# Idempotent, so the test result is materialized once, whether dbt or Elementary reads it first #}
+{% macro ensure_test_result_relation() %}
+    {% if not context.get("elementary_test_result_sql") %}
+        {% set test_result_sql = elementary.create_test_result_temp_table() %}
+        {% do context.update(
+            {
+                "sql": test_result_sql,
+                "elementary_test_result_sql": test_result_sql,
+            }
+        ) %}
+    {% endif %}
 {% endmacro %}
 
 {% macro query_test_result_rows(sample_limit=none, ignore_passed_tests=false) %}
