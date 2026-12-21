@@ -25,19 +25,22 @@
 {% endmacro %}
 
 {% macro fabric__create_temp_table(database_name, schema_name, table_name, sql_query) %}
-    {#
-        T-SQL (Fabric + SQL Server) does not allow CTEs inside subqueries, so the usual
-        CREATE TABLE … AS (sql) pattern fails when sql contains a CTE
-        (e.g. the accepted_values test).
+    {# A three-part CTAS works across warehouses and allows CTEs, unlike CREATE VIEW #}
+    {% set table_relation = api.Relation.create(
+        database=database_name,
+        schema=schema_name,
+        identifier=table_name,
+        type="table",
+    ) %}
+    {% do elementary.run_query("DROP TABLE IF EXISTS " ~ table_relation) %}
+    {% do elementary.run_query("CREATE TABLE " ~ table_relation ~ " AS " ~ sql_query) %}
+    {{ return(table_relation) }}
+{% endmacro %}
 
-        Workaround:
-          1. CREATE VIEW  … AS <sql>     — CTEs are valid in view definitions
-          2. SELECT * INTO <table> FROM <view>  — simple SELECT, no CTE
-          3. DROP VIEW …
-
-        We use a regular table (not #temp) because the EXEC scope isolation
-        of SQL Server makes #temp tables invisible to the caller.
-    #}
+{% macro sqlserver__create_temp_table(
+    database_name, schema_name, table_name, sql_query
+) %}
+    {# SQL Server has no CREATE TABLE AS and no CTEs in subqueries, so the SQL goes through a view #}
     {% set table_exists, table_relation = dbt.get_or_create_relation(
         database=database_name,
         schema=schema_name,
@@ -91,16 +94,4 @@
     {% do elementary.run_query(create_query) %}
 
     {{ return(temp_table_relation) }}
-{% endmacro %}
-
-{% macro sqlserver__create_temp_table(
-    database_name, schema_name, table_name, sql_query
-) %}
-    {{
-        return(
-            elementary.fabric__create_temp_table(
-                database_name, schema_name, table_name, sql_query
-            )
-        )
-    }}
 {% endmacro %}
