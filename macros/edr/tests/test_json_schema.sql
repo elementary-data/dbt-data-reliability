@@ -2,7 +2,8 @@
     {{ config(fail_calc = 'fail_count', tags=['elementary-tests']) }}
 
     {% if not execute or not elementary.is_test_command() or not elementary.is_elementary_enabled() %}
-        {% do return(none) %}
+        {# test must run an sql query, and fail_calc needs the fail_count column #}
+        {% do return("select 0 as fail_count") %}
     {% endif %}
 
     {% if model is string %}

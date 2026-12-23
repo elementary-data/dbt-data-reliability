@@ -144,7 +144,9 @@
             )
         }}
 
-    {%- else %} {{ elementary.no_results_query() }}
+    {%- else %}
+        {# test must run an sql query, and fail_calc needs the severity_level column #}
+        select 0 as severity_level
     {%- endif %}
 {% endtest %}
 
