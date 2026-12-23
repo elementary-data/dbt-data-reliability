@@ -16,3 +16,12 @@
     {% else %} {% do adapter.commit() %}
     {% endif %}
 {% endmacro %}
+
+{# dbt-fabric is not a child of dbt-sqlserver, so sqlserver__edr_commit is never
+   dispatched for it and default__edr_commit raises when no transaction is open.
+   Commit with the statement dbt-fabric uses itself (add_commit_query): a no-op
+   when nothing is open, and it commits a transaction opened by an earlier
+   auto_begin statement such as truncate_relation. #}
+{% macro fabric__edr_commit() %}
+    {% do elementary.run_query("IF @@TRANCOUNT > 0 COMMIT TRANSACTION") %}
+{% endmacro %}

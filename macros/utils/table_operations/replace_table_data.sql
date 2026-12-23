@@ -158,12 +158,14 @@
         should_commit=false,
         chunk_size=elementary.get_config_var("dbt_artifacts_chunk_size"),
     ) %}
+    {# truncate_relation runs with auto_begin, so on dbt-fabric 1.12 and dbt-sqlserver
+       1.12 it opens a real transaction that is rolled back unless committed.
+       edr_commit dispatches to fabric__edr_commit or sqlserver__edr_commit. #}
+    {% do elementary.edr_commit() %}
 {% endmacro %}
 
-{# SQL Server - truncate and insert, then commit. From dbt-sqlserver 1.12,
-   truncate_relation opens a real transaction, so the replace is atomic but is
-   rolled back unless committed. Older versions autocommit each statement (non-atomic). #}
+{# SQL Server - same truncate, insert and commit as Fabric. From dbt-sqlserver 1.12
+   the replace is atomic; older versions autocommit each statement (non-atomic). #}
 {% macro sqlserver__replace_table_data(relation, rows) %}
     {% do elementary.fabric__replace_table_data(relation, rows) %}
-    {% do elementary.edr_commit() %}
 {% endmacro %}
