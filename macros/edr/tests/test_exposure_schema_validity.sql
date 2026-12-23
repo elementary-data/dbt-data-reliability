@@ -1,7 +1,8 @@
 {% test exposure_schema_validity(model, exposures, node, columns) %}
     {{ config(tags=["elementary-tests"]) }}
     {%- if not execute or not elementary.is_test_command() or not elementary.is_elementary_enabled() -%}
-        {%- do return(none) -%}
+        {# test must run an sql query #}
+        {%- do return(elementary.no_results_query()) -%}
     {%- endif -%}
 
     {%- set test_model = elementary.get_test_model() -%}
