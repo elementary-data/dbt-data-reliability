@@ -41,3 +41,15 @@ class TestJsonschema:
             test_id, TEST_NAME, dict(column_name=COLUMN_NAME, **SCHEMA), data=data
         )
         assert result["status"] == "error"
+
+
+@pytest.mark.requires_dbt_version("1.3.0")
+def test_json_schema_elementary_disabled(test_id: str, dbt_project: DbtProject):
+    result = dbt_project.test(
+        test_id,
+        TEST_NAME,
+        dict(column_name=COLUMN_NAME, **SCHEMA),
+        data=[{COLUMN_NAME: str()}],
+        elementary_enabled=False,
+    )
+    assert result["status"] == "pass"

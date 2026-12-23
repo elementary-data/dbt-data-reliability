@@ -218,3 +218,10 @@ def test_exposure_schema_validity_missing_columns(
     assert invalid_exposures[0]["exposure"] == "ZOMG"
     assert invalid_exposures[0]["url"] == "http://bla.com"
     assert invalid_exposures[0]["error"] == "order_id column missing in the model"
+
+
+def test_exposure_schema_validity_elementary_disabled(
+    test_id: str, dbt_project: DbtProject
+):
+    test_result = dbt_project.test(test_id, DBT_TEST_NAME, elementary_enabled=False)
+    assert test_result["status"] == "pass"
