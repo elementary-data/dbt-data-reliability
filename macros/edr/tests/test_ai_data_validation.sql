@@ -84,14 +84,18 @@
             select
                 snowflake.cortex.complete(
                     '{{ chosen_llm_model_name }}',
-                    concat('{{ prompt_template }}', {{ column_name }}::text)
+                    concat(
+                        {{ elementary.edr_quote(prompt_template) }},
+                        {{ column_name }}::text
+                    )
                 ) as result
             from {{ model }}
+            where {{ column_name }} is not null
         )
 
     select *
     from ai_data_validation_results
-    where lower(result) like '%false%'
+    where {{ elementary.ai_reply_is_not_true("result") }}
 {% endmacro %}
 
 {% macro databricks__generate_ai_data_validation_sql(
@@ -109,14 +113,18 @@
             select
                 ai_query(
                     '{{ chosen_llm_model_name }}',
-                    concat('{{ prompt_template }}', cast({{ column_name }} as string))
+                    concat(
+                        {{ elementary.edr_quote(prompt_template) }},
+                        cast({{ column_name }} as string)
+                    )
                 ) as result
             from {{ model }}
+            where {{ column_name }} is not null
         )
 
     select *
     from ai_data_validation_results
-    where lower(result) like '%false%'
+    where {{ elementary.ai_reply_is_not_true("result") }}
 {% endmacro %}
 
 
@@ -138,8 +146,12 @@
                     model `{{model.schema}}.{{chosen_llm_model_name}}`,
                     (
                         select
-                            concat('{{ prompt_template }}', {{ column_name }}) as prompt
+                            concat(
+                                {{ elementary.edr_quote(prompt_template) }},
+                                {{ column_name }}
+                            ) as prompt
                         from {{ model }}
+                        where {{ column_name }} is not null
                     ),
                     struct(true as flatten_json_output)
                 )
@@ -147,5 +159,25 @@
 
     select *
     from ai_data_validation_results
-    where lower(result) like '%false%'
+    where {{ elementary.ai_reply_is_not_true("result") }}
+{% endmacro %}
+
+
+{#
+  The model is asked to reply with "true" or "false". Only a reply that opens with "true" and
+  doesn't also say "false" meets the expectation. Any other reply fails the row: no reply (NULL),
+  an empty one, a refusal, or something like "not true".
+  Whitespace, quotes and markdown characters are ignored, so `"True."` and `**true**` are accepted.
+#}
+{% macro ai_reply_is_not_true(reply) %}
+    {%- set normalized_reply -%}
+        translate(
+            lower({{ reply }}), concat(chr(9), chr(10), chr(13), chr(39), ' "*_`'), ''
+        )
+    {%- endset -%}
+    (
+        {{ reply }} is null
+        or {{ normalized_reply }} not like 'true%'
+        or {{ normalized_reply }} like '%false%'
+    )
 {% endmacro %}
