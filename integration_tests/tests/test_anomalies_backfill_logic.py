@@ -81,6 +81,7 @@ def get_latest_anomaly_test_metrics(dbt_project: DbtProject, test_id: str):
 
 def test_full_backfill_for_non_incremental_model(dbt_project: DbtProject, test_id: str):
     utc_today = datetime.utcnow().date()
+    test_vars = {"custom_run_started_at": utc_today.isoformat()}
     data_dates = generate_dates(base_date=utc_today - timedelta(1))
 
     data = [
@@ -89,7 +90,12 @@ def test_full_backfill_for_non_incremental_model(dbt_project: DbtProject, test_i
         for _ in range(5)
     ]
     test_result = dbt_project.test(
-        test_id, DBT_TEST_NAME, DBT_TEST_ARGS, data=data, as_model=True
+        test_id,
+        DBT_TEST_NAME,
+        DBT_TEST_ARGS,
+        data=data,
+        as_model=True,
+        test_vars=test_vars,
     )
     assert test_result["status"] == "pass"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -102,7 +108,12 @@ def test_full_backfill_for_non_incremental_model(dbt_project: DbtProject, test_i
         {TIMESTAMP_COLUMN: cur_date.strftime(DATE_FORMAT)} for cur_date in data_dates
     ]
     test_result = dbt_project.test(
-        test_id, DBT_TEST_NAME, DBT_TEST_ARGS, data=data, as_model=True
+        test_id,
+        DBT_TEST_NAME,
+        DBT_TEST_ARGS,
+        data=data,
+        as_model=True,
+        test_vars=test_vars,
     )
     assert test_result["status"] == "pass"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -114,6 +125,7 @@ def test_full_backfill_for_non_incremental_model(dbt_project: DbtProject, test_i
 
 def test_partial_backfill_for_incremental_models(dbt_project: DbtProject, test_id: str):
     utc_today = datetime.utcnow().date()
+    test_vars = {"custom_run_started_at": utc_today.isoformat()}
     data_dates = generate_dates(base_date=utc_today - timedelta(1))
 
     data = [
@@ -128,6 +140,7 @@ def test_partial_backfill_for_incremental_models(dbt_project: DbtProject, test_i
         data=data,
         as_model=True,
         materialization="incremental",
+        test_vars=test_vars,
     )
     assert test_result["status"] == "pass"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -149,6 +162,7 @@ def test_partial_backfill_for_incremental_models(dbt_project: DbtProject, test_i
         data=data,
         as_model=True,
         materialization="incremental",
+        test_vars=test_vars,
     )
     assert test_result["status"] == "fail"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -177,9 +191,7 @@ def test_longer_backfill_in_case_of_a_gap(dbt_project: DbtProject, test_id: str)
         as_model=True,
         materialization="incremental",
         test_vars={
-            "custom_run_started_at": (
-                datetime.utcnow() - timedelta(date_gap_size)
-            ).isoformat()
+            "custom_run_started_at": (utc_today - timedelta(date_gap_size)).isoformat()
         },
     )
     assert test_result["status"] != "error"
@@ -201,6 +213,7 @@ def test_longer_backfill_in_case_of_a_gap(dbt_project: DbtProject, test_id: str)
         data=data,
         as_model=True,
         materialization="incremental",
+        test_vars={"custom_run_started_at": utc_today.isoformat()},
     )
     assert test_result["status"] != "error"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -231,9 +244,7 @@ def test_full_backfill_if_metric_not_updated_for_a_long_time(
         as_model=True,
         materialization="incremental",
         test_vars={
-            "custom_run_started_at": (
-                datetime.utcnow() - timedelta(date_gap_size)
-            ).isoformat()
+            "custom_run_started_at": (utc_today - timedelta(date_gap_size)).isoformat()
         },
     )
     assert test_result["status"] != "error"
@@ -255,6 +266,7 @@ def test_full_backfill_if_metric_not_updated_for_a_long_time(
         data=data,
         as_model=True,
         materialization="incremental",
+        test_vars={"custom_run_started_at": utc_today.isoformat()},
     )
     assert test_result["status"] != "error"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -287,6 +299,7 @@ def test_backfill_when_metric_doesnt_exist_back_enough(
         data=data,
         as_model=True,
         materialization="incremental",
+        test_vars={"custom_run_started_at": utc_today.isoformat()},
     )
     assert test_result["status"] != "error"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -305,7 +318,7 @@ def test_backfill_when_metric_doesnt_exist_back_enough(
         data=data,
         as_model=True,
         materialization="incremental",
-        test_vars={"days_back": 21},
+        test_vars={"custom_run_started_at": utc_today.isoformat(), "days_back": 21},
     )
     assert test_result["status"] != "error"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
@@ -349,7 +362,10 @@ def test_backfill_with_middle_buckets_gap(dbt_project: DbtProject, test_id: str)
         data=data,
         as_model=True,
         materialization="incremental",
-        test_vars={"days_back": (utc_today - date_gap_end).days - 1},
+        test_vars={
+            "custom_run_started_at": utc_today.isoformat(),
+            "days_back": (utc_today - date_gap_end).days - 1,
+        },
     )
     assert test_result["status"] != "error"
 
@@ -371,7 +387,7 @@ def test_backfill_with_middle_buckets_gap(dbt_project: DbtProject, test_id: str)
         data=data,
         as_model=True,
         materialization="incremental",
-        test_vars={"days_back": 21},
+        test_vars={"custom_run_started_at": utc_today.isoformat(), "days_back": 21},
     )
     assert test_result["status"] != "error"
     assert get_daily_row_count_metrics(dbt_project, test_id) == {
