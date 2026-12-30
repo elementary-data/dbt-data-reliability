@@ -58,21 +58,3 @@
         as {{ elementary.escape_reserved_keywords("count") }}
     from results
 {% endmacro %}
-
-{% macro fabric__get_failed_row_count_calc_query(failed_row_count_calc) %}
-    {# Fabric / T-SQL does not support nested CTEs.
-       We create a temp table from the test SQL, then select from it.
-       The temp table is session-scoped and cleaned up by on_run_end. #}
-    {% set tmp_relation = elementary.edr_make_temp_relation(model) %}
-    {% do run_query(
-        "select * into " ~ tmp_relation ~ " from (" ~ sql ~ ") as __edr_inner"
-    ) %}
-    select
-        {{ failed_row_count_calc }}
-        as {{ elementary.escape_reserved_keywords("count") }}
-    from {{ tmp_relation }}
-{% endmacro %}
-
-{% macro sqlserver__get_failed_row_count_calc_query(failed_row_count_calc) %}
-    {{ elementary.fabric__get_failed_row_count_calc_query(failed_row_count_calc) }}
-{% endmacro %}
