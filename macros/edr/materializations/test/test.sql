@@ -17,6 +17,9 @@
         {% do return(materialization_macro()) %}
     {% endif %}
 
+    {# Capture the compiled test SQL before the temp-table branch replaces `sql`. #}
+    {% set test_compiled_sql = sql if sql is defined else none %}
+
     {% set test_unique_id = model.get("unique_id") %}
     {% do elementary.debug_log(
         test_unique_id ~ ": starting test materialization hook"
@@ -41,6 +44,16 @@
 
     {% set flattened_test = elementary.flatten_test(model) %}
     {% do elementary.debug_log(test_unique_id ~ ": flattened test node") %}
+    {% if not flattened_test.get("compiled_code") %}
+        {# dbt Fusion does not set compiled_code on the test node, so fall back to the materialized SQL. #}
+        {% do flattened_test.update(
+            {
+                "compiled_code": elementary.get_compiled_code(
+                    model, compiled_code=test_compiled_sql
+                )
+            }
+        ) %}
+    {% endif %}
 
     {% set result = elementary.handle_dbt_test(flattened_test, materialization_macro) %}
     {% do elementary.debug_log(
